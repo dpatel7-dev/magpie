@@ -80,8 +80,10 @@ A small JavaScript-for-Automation program (macOS's own scripting, nothing to ins
 clipboard's change counter a few times a second, which costs next to nothing, and tells magpie what
 was copied and from which app. The side panel is another small one: a floating panel with a web view
 inside, and the menu bar icon. magpie's full window opens in Chrome, Edge or Brave as an app window if
-you have one. On Linux and Windows magpie checks the clipboard
-every second while it's running (`magpie app`).
+you have one. On Windows a small PowerShell helper does the same job: it asks Windows for the
+clipboard's change number, so it only reads the clipboard when something new was copied, notes
+which app was in front, and skips copies that apps mark as private. On Linux magpie checks the
+clipboard every second while it's running (`magpie app`).
 
 No dependencies: just Node.js 18+.
 

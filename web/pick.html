@@ -103,6 +103,8 @@ footer b { color: var(--muted); font-weight: 600; }
   var C = JSON.parse(document.getElementById('config').textContent);
   var $ = function (id) { return document.getElementById(id); };
   var inPanel = /[?&]panel=1/.test(location.search);
+  var CMD = C.mac ? '\u2318' : 'Ctrl+'; // (magpie on Windows and Linux, and inside Dice, says Ctrl)
+  if (!C.mac) $('foot').innerHTML = $('foot').innerHTML.replace(/\u2318\u232b/g, 'Ctrl+\u232b').replace(/\u2318/g, 'Ctrl+');
   if (!inPanel) document.body.classList.add('window');
   var CHIPS = [['', 'All'], ['pinned', 'Pinned'], ['link', 'Links'], ['text', 'Text'], ['code', 'Code'], ['image', 'Pictures'], ['files', 'Files']];
   var ICON = { link: '↗', email: '@', color: '■', phone: '☎', number: '#', path: '/', code: '{}', text: 'Aa', image: '▣', files: '▤' };
@@ -159,7 +161,7 @@ footer b { color: var(--muted); font-weight: 600; }
         if (st.ways) acts += '<div class="ways">' + (st.ways.length ? st.ways.map(function (w, k) { return '<button data-w="' + k + '" class="' + (k === st.wayAt ? 'on' : '') + '">' + esc(w.label) + (w.preview ? '<span>' + esc(w.preview) + '</span>' : '') + '</button>'; }).join('') : '<span class="m">No changes for this one.</span>') + '</div>';
       }
       return '<li role="option" data-i="' + i + '" class="' + (on ? 'on' : '') + '" aria-selected="' + on + '"><div class="row"><span class="ic" style="--c:var(--k-' + esc(c.kind) + ', var(--muted))">' + (ICON[c.kind] || 'Aa') + '</span>' +
-        '<span class="t' + (c.kind === 'code' ? ' code' : '') + '">' + body(c) + '</span><span class="n">' + (i < 9 ? '⌘' + (i + 1) : '') + '</span>' +
+        '<span class="t' + (c.kind === 'code' ? ' code' : '') + '">' + body(c) + '</span><span class="n">' + (i < 9 ? CMD + (i + 1) : '') + '</span>' +
         '<span class="m">' + (c.pin ? '<span class="gem"></span>' : '') + ago(c.at) + (c.app ? ' · ' + esc(c.app) : '') + '</span></div>' + acts + '</li>';
     }).join('');
     var el = L.querySelector('.on'); if (el) el.scrollIntoView({ block: 'nearest' });
@@ -184,7 +186,7 @@ footer b { color: var(--muted); font-weight: 600; }
     if (!c || st.busy) return;
     st.busy = true;
     api('use', { id: c.id, how: how || undefined, back: !inPanel }).then(function () {
-      toast('Copied', 'Press ⌘V to paste it');
+      toast('Copied', 'Press ' + CMD + 'V to paste it');
       setTimeout(function () { st.busy = false; close(); }, 650);
     }).catch(function (e) { st.busy = false; toast(e.message); });
   }

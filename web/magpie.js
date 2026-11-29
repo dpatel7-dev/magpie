@@ -3,6 +3,7 @@
   var C = JSON.parse(document.getElementById('config').textContent);
   var $ = function (id) { return document.getElementById(id); };
   var dark = matchMedia('(prefers-color-scheme: dark)');
+  var PASTE = C.mac ? '\u2318V' : 'Ctrl+V'; // (magpie on Windows and Linux, and inside Dice)
   var st = { clips: [], kind: 'all', q: '', app: '', sel: new Set(), open: null, sig: '', status: {} };
   var KINDS = [['all', 'Everything'], ['pinned', 'Pinned'], ['text', 'Text'], ['link', 'Links'], ['code', 'Code'], ['image', 'Pictures'], ['color', 'Colours'], ['files', 'Files']];
   var GLYPH = { link: '↗', email: '@', color: '●', phone: '☎', number: '#', path: '/', code: '{ }', text: 'Aa', image: '▣', files: '▤' };
@@ -106,7 +107,7 @@
   // ── doing things ──
   function byId(id) { return st.clips.filter(function (c) { return c.id === id; })[0]; }
   function copy(id, how) {
-    return api('use', { id: id, how: how }).then(function () { toast(how ? 'Copied the changed version.' : 'Copied. Press ⌘V to paste.'); load(); }, fail);
+    return api('use', { id: id, how: how }).then(function () { toast(how ? 'Copied the changed version.' : 'Copied. Press ' + PASTE + ' to paste.'); load(); }, fail);
   }
   $('list').addEventListener('click', function (e) {
     var li = e.target.closest('.clip');
@@ -144,7 +145,7 @@
   $('app').onchange = function () { st.app = this.value; load(true); };
   $('mergeBtn').onclick = function () {
     var ids = st.clips.filter(function (c) { return st.sel.has(c.id); }).map(function (c) { return c.id; });
-    api('merge', { ids: ids, sep: $('sep').value }).then(function (r) { toast('Copied ' + r.n + ' together. Press ⌘V to paste.'); }, fail);
+    api('merge', { ids: ids, sep: $('sep').value }).then(function (r) { toast('Copied ' + r.n + ' together. Press ' + PASTE + ' to paste.'); }, fail);
   };
   $('pinSel').onclick = function () { Promise.all(Array.from(st.sel).map(function (id) { return api('pin', { id: id, on: true }); })).then(function () { st.sel.clear(); load(true); toast('Pinned.'); }, fail); };
   $('delSel').onclick = function () { api('delete', { ids: Array.from(st.sel) }).then(function () { st.sel.clear(); load(true); }, fail); };

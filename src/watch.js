@@ -6,6 +6,8 @@
 // times a second, which costs next to nothing. When it changes, it reports
 // what was copied and from which app. Things a password manager marks as
 // secret ("concealed") are never even read.
+// On Windows, one small PowerShell program (Windows' own, nothing to install) does the same: it checks
+// the clipboard's sequence number a few times a second, and skips what password managers mark as private.
 // Elsewhere, magpie asks the system clipboard tool every second.
 
 const fs = require('fs');
@@ -69,6 +71,44 @@ function run(argv) {
 }
 `;
 
+// the same, for Windows (powershell.exe is 5.1, which talks to the clipboard on its own thread, as it must)
+const WIN_WATCHER = (dir) => `
+$ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class MagpieClip {
+  [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+}
+'@
+$dir = '${String(dir).replace(/'/g, "''")}'
+function Say($o) { [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress -Depth 4)); [Console]::Out.Flush() }
+$last = [MagpieClip]::GetClipboardSequenceNumber()
+Say @{ ready = $true; change = $last }
+while ($true) {
+  Start-Sleep -Milliseconds 300
+  $c = [MagpieClip]::GetClipboardSequenceNumber()
+  if ($c -eq $last) { continue }
+  $o = @{ change = $c; at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); app = ''; bundle = '' }
+  try { $procId = [uint32]0; [void][MagpieClip]::GetWindowThreadProcessId([MagpieClip]::GetForegroundWindow(), [ref]$procId); $p = Get-Process -Id $procId; $o.bundle = $p.ProcessName; $o.app = if ($p.Description) { $p.Description } else { $p.ProcessName } } catch { }
+  try { $data = [Windows.Forms.Clipboard]::GetDataObject() } catch { continue }
+  if ($data -eq $null) { $last = $c; continue }
+  $last = $c
+  $formats = @($data.GetFormats())
+  $hide = $formats -contains 'ExcludeClipboardContentFromMonitorProcessing' -or $formats -contains 'Clipboard Viewer Ignore'
+  if (-not $hide -and $formats -contains 'CanIncludeInClipboardHistory') { try { $h = $data.GetData('CanIncludeInClipboardHistory'); if ($h -is [IO.MemoryStream] -and $h.Length -ge 4) { $hide = ([BitConverter]::ToInt32($h.ToArray(), 0) -eq 0) } } catch { } }
+  if ($hide) { $o.secret = $true; Say $o; continue }
+  if ([Windows.Forms.Clipboard]::ContainsFileDropList()) { $o.files = @([Windows.Forms.Clipboard]::GetFileDropList()); if ($o.files.Count) { Say $o; continue } }
+  if ([Windows.Forms.Clipboard]::ContainsText()) { $o.text = [Windows.Forms.Clipboard]::GetText() }
+  elseif ([Windows.Forms.Clipboard]::ContainsImage()) { $img = [Windows.Forms.Clipboard]::GetImage(); if ($img) { $f = Join-Path $dir ('new-' + $c + '-' + $o.at + '.png'); $img.Save($f, [Drawing.Imaging.ImageFormat]::Png); $o.image = $f } }
+  Say $o
+}
+`;
+
 /** Read one line of the watcher's output (also used by the tests). */
 function parse(line) {
   try { const o = JSON.parse(line); return o && typeof o === 'object' ? o : null; } catch { return null; }
@@ -81,7 +121,47 @@ function parse(line) {
 function start(onCopy, { imagesDir, onError = () => {} } = {}) {
   if (FAKE()) return fakeWatch(onCopy);
   if (MAC) return macWatch(onCopy, imagesDir, onError);
+  if (process.platform === 'win32') return winWatch(onCopy, imagesDir, onError);
   return pollWatch(onCopy);
+}
+
+// Windows: the PowerShell watcher above, started again if it stops. If it can't run at all here
+// (some computers don't allow it), magpie looks at the clipboard every second instead.
+function winWatch(onCopy, imagesDir, onError) {
+  let child = null, stopped = false, wait = 1000, quick = 0, poll = null;
+  fs.mkdirSync(imagesDir, { recursive: true, mode: 0o700 });
+  const encoded = Buffer.from(WIN_WATCHER(imagesDir), 'utf16le').toString('base64');
+  const go = () => {
+    if (stopped) return;
+    const began = Date.now();
+    let ready = false;
+    child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', encoded], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let buf = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (d) => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const o = parse(buf.slice(0, i).trim());
+        buf = buf.slice(i + 1);
+        if (!o) continue;
+        if (o.ready) { ready = true; continue; }
+        if (Array.isArray(o.files) && !o.files.length) delete o.files;
+        onCopy(o);
+      }
+    });
+    child.on('error', () => {});
+    child.on('exit', () => {
+      if (stopped) return;
+      if (!ready && Date.now() - began < 15000) quick++;
+      if (quick >= 3) { onError(new Error('PowerShell can\'t watch the clipboard here; looking at it every second instead')); poll = pollWatch(onCopy); return; }
+      if (Date.now() - began > 60000) wait = 1000;
+      setTimeout(go, wait);
+      wait = Math.min(60000, wait * 2);
+    });
+  };
+  go();
+  return { stop() { stopped = true; if (child) child.kill(); if (poll) poll.stop(); } };
 }
 
 function macWatch(onCopy, imagesDir, onError) {
@@ -141,10 +221,10 @@ const UTF8 = { ...process.env, LC_ALL: 'en_US.UTF-8', LANG: 'en_US.UTF-8' };
 
 function read() {
   if (FAKE()) { try { return fs.readFileSync(FAKE(), 'utf8'); } catch { return null; } }
-  const tries = MAC ? [['pbpaste', []]] : process.platform === 'win32' ? [['powershell', ['-NoProfile', '-Command', 'Get-Clipboard -Raw']]] : [['wl-paste', ['-n']], ['xclip', ['-selection', 'clipboard', '-o']], ['xsel', ['-b', '-o']]];
+  const tries = MAC ? [['pbpaste', []]] : process.platform === 'win32' ? [['powershell', ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Clipboard -Raw']]] : [['wl-paste', ['-n']], ['xclip', ['-selection', 'clipboard', '-o']], ['xsel', ['-b', '-o']]];
   for (const [cmd, args] of tries) {
-    const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 3000, env: UTF8 });
-    if (r.status === 0) return r.stdout;
+    const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 3000, env: UTF8, windowsHide: true });
+    if (r.status === 0) return process.platform === 'win32' ? r.stdout.replace(/\r?\n$/, '') : r.stdout;
   }
   return null;
 }
@@ -153,7 +233,7 @@ function setText(text) {
   if (FAKE()) { fs.writeFileSync(FAKE(), text); return true; }
   const tries = MAC ? [['pbcopy', []]] : process.platform === 'win32' ? [['clip', []]] : [['wl-copy', []], ['xclip', ['-selection', 'clipboard']], ['xsel', ['-b', '-i']]];
   for (const [cmd, args] of tries) {
-    const r = spawnSync(cmd, args, { input: text, timeout: 5000, env: UTF8, stdio: ['pipe', 'ignore', 'ignore'] });
+    const r = spawnSync(cmd, args, { input: cmd === 'clip' ? Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(String(text), 'utf16le')]) : text, timeout: 5000, env: UTF8, stdio: ['pipe', 'ignore', 'ignore'] });
     if (r.status === 0) return true;
   }
   return false;
