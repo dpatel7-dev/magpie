@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.4.0
+- Windows: uninstalling finishes even when it has its own copy of Node (Windows won't delete a program while it runs, so the last of it goes a moment after).
 - **The side panel and Ctrl+Alt+V, on Windows.** `magpie on` starts magpie at sign-in (no window, no administrator) and puts a magpie by the clock: click it, or press **Ctrl+Alt+V** in any app, and the side panel opens at the right of the screen. Type to find something, Enter copies it, Ctrl+V pastes. `magpie key ctrl+alt+b` picks another combo; `magpie doctor` says if another app already has it.
 - On Windows the panel is an Edge (or Chrome, or Brave) app window that stays at the side, with no taskbar button. A small helper keeps it running, and a newer magpie takes over from an older one by itself after an update.
 

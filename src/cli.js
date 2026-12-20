@@ -426,10 +426,17 @@ async function uninstall() {
   let launcher = '';
   try { launcher = fs.readFileSync(path.join(root, 'launcher'), 'utf8').trim(); } catch { /* not from the installer */ }
   const keep = await ask('  Keep what you copied, in case you install magpie again? (y/n) ');
-  if (/^n/i.test(keep)) fs.rmSync(root, { recursive: true, force: true });
-  else fs.rmSync(path.join(root, 'app'), { recursive: true, force: true });
+  if (/^n/i.test(keep)) gone(root);
+  else gone(path.join(root, 'app'));
   if (launcher && /magpie(\.cmd)?$/.test(launcher)) fs.rmSync(launcher, { force: true });
   out('  magpie is uninstalled from this computer.');
 }
 
+
+/** Delete a folder. Windows won't delete a program while it runs (this app's own node.exe, when it has
+ *  one): whatever is left goes a moment after it has finished. */
+function gone(dir) {
+  try { fs.rmSync(dir, { recursive: true, force: true }); return; } catch (e) { if (process.platform !== 'win32') throw e; }
+  require('child_process').spawn('cmd', ['/d', '/c', `ping -n 3 127.0.0.1 >nul & rmdir /s /q "${dir}"`], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref();
+}
 module.exports = { main, HELP, line };
