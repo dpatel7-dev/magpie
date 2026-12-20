@@ -169,3 +169,51 @@ test('the side panel: its menu bar icon is a real PNG, and key combos become Car
   assert.equal(Panel.carbonKey('^~?'), null);
   assert.doesNotThrow(() => new Function(Panel.HOST));
 });
+
+test('Windows: the same key combos, and the side panel program', () => {
+  const Panel = require('../src/panel');
+  assert.deepEqual(Panel.winKey('^~v'), { vk: 0x56, mods: 3 }); // Ctrl+Alt+V
+  assert.deepEqual(Panel.winKey('$@b'), { vk: 0x42, mods: 12 }); // Shift+Win+B
+  assert.deepEqual(Panel.winKey('^7'), { vk: 0x37, mods: 2 });
+  assert.equal(Panel.winKey('^~?'), null);
+  assert.equal(Mac.keyCombo('ctrl+alt+v').equiv, '^~v');
+  assert.equal(Mac.keyCombo('win+shift+b').equiv, '$@b');
+  assert.equal(Mac.keyCombo('ctrl+alt+v').label, process.platform === 'win32' ? 'Ctrl+Alt+V' : '⌃⌥V');
+  assert.match(Panel.WIN_HOST, /RegisterHotKey/);
+  assert.doesNotMatch(Panel.WIN_HOST, /[\x00-\x08\x0b\x0c\x0e-\x1f]/, 'no stray control characters');
+  for (const k of ['DPPanel', 'NotifyIcon', 'Chrome_WidgetWin_1', 'Local\\dpatel7-panel-']) assert.ok(Panel.WIN_HOST.includes(k), k);
+});
+
+test('Windows, for real: the side panel starts, its key combo is claimed, it shows a page and hides it, and goes away', { skip: process.platform !== 'win32' && 'only on Windows' }, async () => {
+  const http = require('http');
+  const home = path.join(tmp, 'panel-home');
+  fs.mkdirSync(home, { recursive: true });
+  const title = `magpie test panel ${process.pid}`;
+  const server = http.createServer((req, res) => { res.setHeader('content-type', 'text/html'); res.end(`<!doctype html><title>${title}</title><p>hello`); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  // (its helper, as `magpie __panel` would be: this panel, not magpie's own)
+  const helper = path.join(home, 'helper.js');
+  const opts = { app: `magpietest${process.pid}`, home, title, width: 360, height: 480, hotkey: '^~$7' };
+  fs.writeFileSync(helper, `require(${JSON.stringify(path.join(__dirname, '..', 'src', 'panel.js'))})(${JSON.stringify(opts)}).supervise();`);
+  const P = require('../src/panel')({ ...opts, script: helper });
+  const wait = async (what, ok, seconds) => { for (let i = 0; i < seconds * 5; i++) { if (ok()) return; await new Promise((r) => setTimeout(r, 200)); } assert.fail(`${what} (status: ${JSON.stringify(P.status())}; log: ${(() => { try { return fs.readFileSync(path.join(home, 'panel.log'), 'utf8').slice(-800); } catch { return 'none'; } })()})`); };
+  try {
+    P.setUrl(`http://127.0.0.1:${server.address().port}/`);
+    const r = P.setUp({});
+    assert.ok(r.ok, r.why);
+    await wait('the panel program started', () => P.status().running, 40);
+    const st = P.status();
+    assert.ok(st.hotkey === 'windows' || st.hotkeyWhy, 'it tried the key combo');
+    assert.equal(st.hotkey, 'windows', `Ctrl+Alt+Shift+7 is the panel's (${st.hotkeyWhy})`);
+    assert.ok(await P.show() !== undefined);
+    await wait('its window appeared at the right', () => P.status().visible, 40);
+    P.hide();
+    await wait('and hid again', () => !P.status().visible, 10);
+  } finally {
+    P.tearDown();
+    server.close();
+  }
+  assert.equal(P.status().running, false);
+  assert.equal(fs.existsSync(P.files().host), false);
+  assert.equal(require('../src/macos')({ app: opts.app, label: `dev.dpatel7.${opts.app}.panel`, home }).agentState().installed, false, 'not started at sign-in any more');
+});

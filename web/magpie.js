@@ -66,7 +66,7 @@
     $('list').innerHTML = list.map(row).join('');
     var e = $('empty');
     e.hidden = !!list.length;
-    if (!list.length) e.innerHTML = st.q || st.kind !== 'all' || st.app ? '<b>Nothing matches</b>Try fewer words, or a different filter.' : '<b>Copy something</b>It shows up here. Press <kbd>' + esc(st.status.keyLabel || '⌃⌥V') + '</kbd> in any app to paste something from earlier.';
+    if (!list.length) e.innerHTML = st.q || st.kind !== 'all' || st.app ? '<b>Nothing matches</b>Try fewer words, or a different filter.' : '<b>Copy something</b>It shows up here. Press <kbd>' + esc(st.status.keyLabel || (st.status.win ? 'Ctrl+Alt+V' : '⌃⌥V')) + '</kbd> in any app to paste something from earlier.';
     var n = st.sel.size;
     $('bar').hidden = !n;
     $('barText').textContent = n + ' picked';
@@ -96,8 +96,8 @@
       $('state').classList.toggle('paused', paused);
       $('stateText').textContent = paused ? 'Paused until ' + new Date(r.status.pausedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Keeping what you copy';
       $('pauseBtn').textContent = paused ? 'Start again now' : 'Pause for 30 min';
-      $('keyCap').textContent = r.status.keyLabel || '⌃⌥V';
-      $('hint').hidden = !r.status.mac;
+      $('keyCap').textContent = r.status.keyLabel || (r.status.win ? 'Ctrl+Alt+V' : '⌃⌥V');
+      $('hint').hidden = !r.status.mac && !r.status.win;
       var apps = $('app'), want = st.app;
       var opts = '<option value="">From any app</option>' + r.apps.map(function (a) { return '<option' + (a.app === want ? ' selected' : '') + '>' + esc(a.app) + '</option>'; }).join('');
       if (apps.innerHTML !== opts) apps.innerHTML = opts;
@@ -162,7 +162,8 @@
     var s = st.status;
     $('max').value = s.max;
     $('key').value = (s.keyLabel || '').replace('⌃', 'ctrl+').replace('⌥', 'option+').replace('⇧', 'shift+').replace('⌘', 'cmd+').toLowerCase();
-    $('keySet').hidden = !s.mac;
+    $('keySet').hidden = !s.mac && !s.win;
+    if (s.win) $('keySet').querySelector('small').textContent = 'Press it in any app to open the picker. Use ctrl or alt with a letter, like ctrl+alt+v.';
     $('keepSecrets').checked = !!s.keepSecrets;
     paintApps();
     $('settings').showModal();
@@ -178,7 +179,7 @@
   $('settingsBtn').onclick = openSettings;
   $('setClose').onclick = function () { $('settings').close(); };
   $('maxSave').onclick = function () { saveSettings({ max: Number($('max').value) }, 'Saved.'); };
-  $('keySave').onclick = function () { saveSettings({ key: $('key').value }).then(function (r) { if (r) $('keyNote').textContent = r.settings.keyNote ? r.settings.keyNote : 'Saved. If it does nothing, log out and back in once.'; }); };
+  $('keySave').onclick = function () { saveSettings({ key: $('key').value }).then(function (r) { if (r) $('keyNote').textContent = r.settings.keyNote ? r.settings.keyNote : C.win ? 'Saved. (If it does nothing, another app may use it.)' : 'Saved. If it does nothing, log out and back in once.'; }); };
   $('keepSecrets').onchange = function () { saveSettings({ keepSecrets: this.checked }); };
   $('ignored').onclick = function (e) { var b = e.target.closest('[data-un]'); if (b) saveSettings({ ignore: st.status.ignore.filter(function (x) { return x !== b.dataset.un; }) }); };
   $('addApps').onclick = function (e) { var b = e.target.closest('[data-ig]'); if (b) saveSettings({ ignore: st.status.ignore.concat(b.dataset.ig) }); };

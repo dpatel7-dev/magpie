@@ -61,6 +61,18 @@ work. Esc closes it.
 There's also a spare: a macOS "service" with the same key combo, in **System Settings › Keyboard ›
 Keyboard Shortcuts › Services › General › Magpie: pick something you copied**.
 
+### On Windows
+
+`magpie on` starts magpie when you sign in (no window, no administrator) and puts a **magpie by the
+clock**, at the bottom right of the screen (if you can't see it, it's under the **^** arrow; you can
+drag it out). Click it, or press **Ctrl+Alt+V** in any app, and the side panel opens at the right of
+the screen: type to find something, **Enter** copies it, then **Ctrl+V** pastes. Press the combo again
+(or Esc) to hide it. Change the combo with `magpie key ctrl+alt+b`; `magpie doctor` says if another
+app already has it.
+
+The panel is an Edge (or Chrome, or Brave) app window that stays at the side, with no taskbar button.
+`magpie off` stops it all; `magpie uninstall` removes it.
+
 ## What's kept, and what isn't
 
 - **Never read:** anything a password manager marks as secret (1Password, Bitwarden, Apple's

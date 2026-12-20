@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.0
+- **The side panel and Ctrl+Alt+V, on Windows.** `magpie on` starts magpie at sign-in (no window, no administrator) and puts a magpie by the clock: click it, or press **Ctrl+Alt+V** in any app, and the side panel opens at the right of the screen. Type to find something, Enter copies it, Ctrl+V pastes. `magpie key ctrl+alt+b` picks another combo; `magpie doctor` says if another app already has it.
+- On Windows the panel is an Edge (or Chrome, or Brave) app window that stays at the side, with no taskbar button. A small helper keeps it running, and a newer magpie takes over from an older one by itself after an update.
+
 ## 1.3.0
 - **magpie works properly on Windows.** It notices new copies straight away with a small helper that asks Windows only when something was copied, instead of checking over and over. It keeps text, pictures and copied files, knows which app you copied from, and skips anything apps mark as secret (password managers) the same way it does on a Mac.
 - On Windows, copying from magpie keeps every letter (accents, emoji and other languages used to come out garbled), and opening links and files always works.

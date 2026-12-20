@@ -55,7 +55,7 @@ async function start({ port, watch = true, log = (s) => process.stdout.write(`${
     try {
       server = await Local.serve({
         port: p, secret: sec, web: WEB, header: 'x-magpie',
-        config: (req, url) => ({ version: pkg.version, mac: process.platform === 'darwin', picker: url.pathname.endsWith('/pick') || url.pathname.endsWith('/pick.html') }),
+        config: (req, url) => ({ version: pkg.version, mac: process.platform === 'darwin', win: process.platform === 'win32', picker: url.pathname.endsWith('/pick') || url.pathname.endsWith('/pick.html') }),
         api: (what, body) => api(what, body),
         raw: (req, res, rest, url, send) => {
           const m = /^\/img\/([a-f0-9]{16}\.png)$/.exec(rest);
@@ -156,6 +156,7 @@ async function start({ port, watch = true, log = (s) => process.stdout.write(`${
       case 'status': return status(s);
       case 'picker': return { ok: await openPicker() };
       case 'close': return { ok: true };
+      case 'quit': setTimeout(() => process.exit(0), 150); return { ok: true }; // (Windows: a newer magpie takes over, or magpie off)
       default: throw Object.assign(new Error(`magpie doesn't know "${what}".`), { status: 404 });
     }
   }
@@ -164,14 +165,14 @@ async function start({ port, watch = true, log = (s) => process.stdout.write(`${
     return {
       version: pkg.version, watching: !!watcher, pausedUntil: s.pausedUntil > Date.now() ? s.pausedUntil : 0, skipped: s.skipped || 0,
       max: s.max, ignore: s.ignore, keepSecrets: !!s.keepSecrets, key: s.key, keyLabel: (() => { try { return require('./mac').keyCombo(s.key).label; } catch { return ''; } })(),
-      mac: process.platform === 'darwin', pigeon: !!pigeonBin(),
+      mac: process.platform === 'darwin', win: process.platform === 'win32', pigeon: !!pigeonBin(),
     };
   }
 
   /** The picker: the side panel if it's running; otherwise a narrow window at the right of the screen. */
   async function openPicker() {
     const Mac = require('./mac');
-    if (Mac.MAC && (await Mac.panel.show())) return true;
+    if ((Mac.MAC || Mac.WIN) && (await Mac.panel.show())) return true;
     lastFront = Mac.frontmost();
     if (!Open.canWindow() && Mac.MAC) return chooseNatively(clips.reload(), lastFront);
     return Mac.panel.openSide(`${server.url}pick`);

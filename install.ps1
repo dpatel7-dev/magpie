@@ -133,7 +133,7 @@ exit /b %ERRORLEVEL%
     Write-Host ''
     Write-Host "  Done. $version is installed." -ForegroundColor Green
     Write-Host ''
-    Write-Host '  Keep what you copy:  magpie'
+    Write-Host '  Start it:  magpie on   (then Ctrl+Alt+V in any app, or the magpie by the clock)'
     Write-Host '  (Best in Windows Terminal. If "magpie" is not found, open a new terminal window first.)'
     Write-Host ''
   } finally {

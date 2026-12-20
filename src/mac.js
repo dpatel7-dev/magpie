@@ -11,7 +11,8 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { home } = require('./store');
-const Mac = require('./macos')({ app: 'magpie', label: 'dev.dpatel7.magpie', home });
+const LABEL = 'dev.dpatel7.magpie';
+const Mac = require('./macos')({ app: 'magpie', label: LABEL, home });
 const Pica = require('./bird');
 
 // the side panel and the magpie in the menu bar (see panel.js)
@@ -25,12 +26,12 @@ const SERVICE = 'Magpie: pick something you copied';
 const workflowDir = () => path.join(os.homedir(), 'Library', 'Services', 'Magpie.workflow');
 const x = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** "ctrl+option+v" / "^~v" / "⌃⌥V" → { equiv: '^~v', label: '⌃⌥V' } */
+/** "ctrl+option+v" / "^~v" / "⌃⌥V" / "ctrl+alt+v" → { equiv: '^~v', label: '⌃⌥V' } (on Windows the label is Ctrl+Alt+V) */
 function keyCombo(input) {
   let s = String(input || '').trim();
   if (!s) throw new Error('Say a key combo, like ctrl+option+v');
   const mods = { '^': false, '~': false, '$': false, '@': false };
-  const words = { ctrl: '^', control: '^', '⌃': '^', opt: '~', option: '~', alt: '~', '⌥': '~', shift: '$', '⇧': '$', cmd: '@', command: '@', '⌘': '@' };
+  const words = { ctrl: '^', control: '^', '⌃': '^', opt: '~', option: '~', alt: '~', '⌥': '~', shift: '$', '⇧': '$', cmd: '@', command: '@', '⌘': '@', win: '@', windows: '@' };
   let key = '';
   if (/^[\^~$@]+[a-z0-9]$/i.test(s)) {
     for (const c of s.slice(0, -1)) mods[c] = true;
@@ -40,13 +41,15 @@ function keyCombo(input) {
     for (const part of s.toLowerCase().split(/[+\s-]+/).filter(Boolean)) {
       if (words[part]) mods[words[part]] = true;
       else if (/^[a-z0-9]$/.test(part)) key = part;
-      else throw new Error(`"${part}" isn't a key magpie knows. Use letters or numbers with ctrl, option, shift, cmd.`);
+      else throw new Error(`"${part}" isn't a key magpie knows. Use letters or numbers with ${Mac.WIN ? 'ctrl, alt, shift' : 'ctrl, option, shift, cmd'}.`);
     }
   }
   if (!key) throw new Error('Which letter? Like ctrl+option+v');
-  if (!mods['^'] && !mods['~'] && !mods['@']) throw new Error('Use ctrl, option or cmd too, so it never gets in the way of typing.');
+  if (!mods['^'] && !mods['~'] && !mods['@']) throw new Error(Mac.WIN ? 'Use ctrl or alt too, so it never gets in the way of typing.' : 'Use ctrl, option or cmd too, so it never gets in the way of typing.');
   const equiv = ['^', '~', '$', '@'].filter((m) => mods[m]).join('') + key;
-  const label = ['^', '~', '$', '@'].filter((m) => mods[m]).map((m) => ({ '^': '⌃', '~': '⌥', $: '⇧', '@': '⌘' }[m])).join('') + key.toUpperCase();
+  const label = Mac.WIN
+    ? [...['^', '~', '$', '@'].filter((m) => mods[m]).map((m) => ({ '^': 'Ctrl', '~': 'Alt', $: 'Shift', '@': 'Win' }[m])), key.toUpperCase()].join('+')
+    : ['^', '~', '$', '@'].filter((m) => mods[m]).map((m) => ({ '^': '⌃', '~': '⌥', $: '⇧', '@': '⌘' }[m])).join('') + key.toUpperCase();
   return { equiv, label };
 }
 
@@ -195,7 +198,13 @@ function workflowFiles(node = process.execPath, script = SCRIPT) {
 /** Make the service and give it the key combo. Returns { ok, label, why }. */
 function setKey(combo) {
   const k = keyCombo(combo);
-  if (!Mac.MAC) return { ok: false, label: k.label, why: 'Key combos are for Macs.' };
+  if (Mac.WIN) {
+    // on Windows the side panel's own program holds the key combo (it starts again with the new one)
+    if (!Mac.agentState(`${LABEL}.panel`).installed) return { ok: true, label: k.label };
+    const p = panel.setUp({ combo: k.equiv });
+    return { ok: p.ok, label: k.label, why: p.ok ? '' : p.why };
+  }
+  if (!Mac.MAC) return { ok: false, label: k.label, why: 'Key combos are for Macs and Windows.' };
   const dir = workflowDir();
   const f = workflowFiles();
   fs.mkdirSync(path.join(dir, 'Contents'), { recursive: true });
@@ -225,8 +234,13 @@ function screen() {
   try { return JSON.parse(r.out); } catch { return null; }
 }
 
-/** Start magpie at login (watching the clipboard), and make its two apps. */
+/** Start magpie at login (watching the clipboard), and make its two apps (on Windows: the side panel's helper too). */
 function setUp(version, combo = '^~v') {
+  if (Mac.WIN) {
+    const r = Mac.startAgent({ args: ['serve'], script: SCRIPT });
+    const p = panel.setUp({ combo });
+    return { ...r, panel: p };
+  }
   const icon = path.join(__dirname, '..', 'assets', 'magpie.icns');
   Mac.makeApp({ name: 'Magpie', id: 'dev.dpatel7.magpie.app', args: ['app'], icon, script: SCRIPT, version });
   Mac.makeApp({ name: 'Magpie Picker', id: 'dev.dpatel7.magpie.picker', args: ['pick'], icon, script: SCRIPT, version });

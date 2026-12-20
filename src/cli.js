@@ -20,6 +20,9 @@ const ok = (s) => A.paint(s, { fg: '#8fd4a0' });
 const bad = (s) => A.paint(s, { fg: '#ff9a8a' });
 const bold = (s) => A.paint(s, { bold: true });
 const MAC = process.platform === 'darwin';
+const WIN = process.platform === 'win32';
+const KEY_WORDS = WIN ? 'ctrl+alt+v' : 'ctrl+option+v';
+const TRAY = WIN ? 'the magpie by the clock (bottom right of the screen; it may be under the ^ arrow)' : 'the magpie in the menu bar (top right of the screen)';
 
 const HELP = `
   magpie: remembers everything you copy, so you can paste it again later.
@@ -27,14 +30,14 @@ const HELP = `
 
   magpie                 what you copied lately (type a number to copy it again)
   magpie on              start: keep what you copy from now on, and set up the key combo
-  magpie pick            the side panel (what the key combo and the magpie in the menu bar open)
+  magpie pick            the side panel (what the key combo and the magpie ${WIN ? 'by the clock' : 'in the menu bar'} open)
   magpie app             magpie's window: search, pins, pictures, quick changes
   magpie list [words]    everything you copied (or what matches)
   magpie copy <n|words>  put one back on the clipboard      --as lower|upper|title|trim|oneline|url…
   magpie pin <n>         keep it forever (it never falls off the end)   magpie unpin <n>
   magpie forget <n>      delete one      magpie forget all   (pinned ones stay)
   magpie pause [30m]     stop keeping things for a while    magpie resume
-  magpie key <combo>     change the key combo (it starts as ctrl+option+v)
+  magpie key <combo>     change the key combo (it starts as ${KEY_WORDS})
   magpie status          what magpie is doing     magpie doctor   check every part, if something doesn't work
   magpie off             stop keeping things (what's kept stays)
   magpie update · uninstall · help · --version
@@ -93,7 +96,7 @@ async function ensureRunning() {
   const Local = require('./local');
   const port = Server.runningPort();
   if (port && (await Local.alive(port))) return true;
-  if (MAC) {
+  if (MAC || WIN) {
     require('./mac').setUp(pkg.version);
     for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 200)); const p = Server.runningPort(); if (p && (await Local.alive(p))) return true; }
   }
@@ -111,7 +114,7 @@ async function runHere(which) {
 
 /** After an update: restart the background part with the new code, and add anything new (like the side panel). */
 function ensureCurrent() {
-  if (!MAC || process.env.MAGPIE_FAKE_CLIPBOARD) return;
+  if ((!MAC && !WIN) || process.env.MAGPIE_FAKE_CLIPBOARD) return;
   const stamp = path.join(Store.home(), 'set-up-version');
   let was = '';
   try { was = fs.readFileSync(stamp, 'utf8').trim(); } catch { /* never */ }
@@ -126,15 +129,22 @@ function ensureCurrent() {
 
 async function main(argv) {
   const [cmd, ...rest] = argv;
-  if (!['serve', 'uninstall', 'off', 'stop', '--version', '-v', 'version', 'help', '--help', '-h'].includes(cmd)) ensureCurrent();
+  if (!['serve', '__panel', 'uninstall', 'off', 'stop', '--version', '-v', 'version', 'help', '--help', '-h'].includes(cmd)) ensureCurrent();
   switch (cmd) {
     case undefined: return home();
     case '--version': case '-v': case 'version': out(`magpie ${pkg.version}`); return;
     case 'help': case '--help': case '-h': out(HELP); return;
-    case 'serve': { await require('./server').start({}); await new Promise(() => {}); return; }
+    case 'serve': {
+      if (WIN && !(await takeOver())) return; // (this version is running already)
+      await require('./server').start({});
+      await new Promise(() => {});
+      return;
+    }
+    case '__panel': return require('./mac').panel.supervise(); // (Windows: keeps the side panel running)
     case 'on': case 'setup': case 'start': return on();
     case 'off': case 'stop': {
       require('./mac').stopAgent();
+      if (WIN) await stopRunning();
       out(`  magpie stopped keeping what you copy. ${dim("What's kept stays: magpie on starts it again.")}`);
       return;
     }
@@ -144,7 +154,7 @@ async function main(argv) {
       return runHere('app');
     }
     case 'pick': case 'picker': case 'panel': case 'side': {
-      if (MAC && (await require('./mac').panel.show())) return;
+      if ((MAC || WIN) && (await require('./mac').panel.show())) return;
       if (await require('./server').openWindow('pick')) return;
       if (await ensureRunning() && await require('./server').openWindow('pick')) return;
       return runHere('pick');
@@ -201,11 +211,11 @@ async function main(argv) {
     }
     case 'resume': Store.settings.set({ pausedUntil: 0 }); out(`  ${ok('✓')} Keeping what you copy again.`); return;
     case 'key': case 'shortcut': {
-      if (!rest.length) { out(`  The key combo is ${blue(status().key || '⌃⌥V')}. Change it: magpie key ctrl+option+v`); return; }
+      if (!rest.length) { out(`  The key combo is ${blue(status().key || (WIN ? 'Ctrl+Alt+V' : '⌃⌥V'))}. Change it: magpie key ${KEY_WORDS}`); return; }
       const Mac = require('./mac');
       const r = Mac.setKey(rest.join(' '));
       Store.settings.set({ key: Mac.keyCombo(rest.join(' ')).equiv });
-      out(r.ok ? `  ${ok('✓')} The key combo is now ${blue(r.label)}. ${dim('(If it does nothing, log out and back in once.)')}` : `  ${bad('!')} ${r.why}`);
+      out(r.ok ? `  ${ok('✓')} The key combo is now ${blue(r.label)}. ${dim(WIN ? '(If it does nothing, another app may use it: magpie doctor says.)' : '(If it does nothing, log out and back in once.)')}` : `  ${bad('!')} ${r.why}`);
       return;
     }
     case 'status': {
@@ -213,6 +223,7 @@ async function main(argv) {
       out(`\n  ${t.st.running ? ok('●') + ' Keeping what you copy' : dim('○') + ' Not running (magpie on starts it)'}${t.paused ? dim(` · paused until ${new Date(t.paused).toLocaleTimeString()}`) : ''}`);
       out(`  ${t.n} kept · ${t.pins} pinned · up to ${t.s.max} · ${t.s.skipped || 0} passwords and keys skipped`);
       if (MAC) out(`  Key combo: ${blue(t.key)} ${dim('(or open "Magpie Picker" from Spotlight: ⌘Space, type picker)')}`);
+      if (WIN) out(`  Key combo: ${blue(t.key)} ${dim('(or click the magpie by the clock)')}`);
       out('');
       return;
     }
@@ -297,7 +308,7 @@ async function doctor() {
   const yes = (s) => out(`  ${ok('✓')} ${s}`);
   const no = (s, fix) => out(`  ${bad('!')} ${s}${fix ? `\n      ${dim(fix)}` : ''}`);
   out(`\n  ${blue('magpie')} ${dim('v' + pkg.version)}: checking every part\n`);
-  if (!MAC) { out('  On this computer magpie runs in a window: magpie app. (The menu bar, panel and key combo are for Macs.)\n'); return; }
+  if (!MAC && !WIN) { out('  On this computer magpie runs in a window: magpie app. (The panel and key combo are for Macs and Windows.)\n'); return; }
   const Mac = require('./mac');
   const port = Server.runningPort();
   const alive = port && (await Local.alive(port));
@@ -306,15 +317,17 @@ async function doctor() {
   const clips = new Store.Clips();
   const last = clips.list[0];
   if (last) yes(`Last thing kept: ${ago(last.at)}${last.app ? ' from ' + last.app : ''} (${clips.list.length} kept, ${t.s.skipped || 0} passwords and keys skipped).`);
-  else no('Nothing kept yet.', 'Copy something (⌘C), wait a second, then run magpie doctor again.');
+  else no('Nothing kept yet.', `Copy something (${WIN ? 'Ctrl+C' : '⌘C'}), wait a second, then run magpie doctor again.`);
   if (t.paused) no(`Paused until ${new Date(t.paused).toLocaleTimeString()}.`, 'magpie resume starts again now.');
   const p = Mac.panel.status();
-  if (p.running) yes('The side panel is running: the magpie in the menu bar (top right of the screen) opens it.');
+  if (p.running) yes(`The side panel is running: ${TRAY} opens it.`);
   else no('The side panel isn\'t running.', `${p.err ? 'It said: ' + p.err + '. ' : ''}magpie on starts it. Until then, magpie pick opens a window at the side instead.`);
-  if (p.running && p.hotkey === 'carbon') yes(`The key combo ${t.key || '⌃⌥V'} belongs to magpie.`);
-  else if (p.running) no(`The key combo isn't magpie's${p.hotkeyWhy ? ` (${p.hotkeyWhy})` : ''}.`, 'Clicking the magpie in the menu bar always works. Another key combo: magpie key ctrl+option+b');
-  const svc = fs.existsSync(path.join(Mac.workflowDir(), 'Contents', 'document.wflow'));
-  out(`  ${svc ? ok('✓') : dim('·')} The spare key combo (a macOS service) ${svc ? 'is set up' : 'isn\'t set up'}.`);
+  if (p.running && p.hotkey && p.hotkey !== 'none') yes(`The key combo ${t.key || '⌃⌥V'} belongs to magpie.`);
+  else if (p.running) no(`The key combo isn't magpie's${p.hotkeyWhy ? ` (${p.hotkeyWhy})` : ''}.`, `Clicking ${TRAY.replace(/ \(.*/, '')} always works. Another key combo: magpie key ${WIN ? 'ctrl+alt+b' : 'ctrl+option+b'}`);
+  if (MAC) {
+    const svc = fs.existsSync(path.join(Mac.workflowDir(), 'Contents', 'document.wflow'));
+    out(`  ${svc ? ok('✓') : dim('·')} The spare key combo (a macOS service) ${svc ? 'is set up' : 'isn\'t set up'}.`);
+  }
   out(`  ${require('./open').canWindow() ? ok('✓') : dim('·')} ${require('./open').canWindow() ? 'Chrome (or Edge/Brave) is here for magpie\'s window.' : 'No Chrome, Edge or Brave: windows open in your normal browser.'}`);
   for (const [name, f] of [['background part', 'magpie.log'], ['side panel', 'panel.log']]) {
     let text = '';
@@ -327,14 +340,15 @@ async function doctor() {
 
 async function on() {
   intro(['', `${blue('magpie')} ${dim('v' + pkg.version)}`, '', 'Setting up…']);
-  if (!MAC) {
+  if (!MAC && !WIN) {
     out('  On this computer magpie runs in a window: keep it open while you use it.');
     return runHere('app');
   }
   const Mac = require('./mac');
   const key = Store.settings.load().key;
   const r = Mac.setUp(pkg.version, key);
-  if (!r.ok) throw new Error(`macOS didn't start magpie (${r.why}). You can still run it in a window: magpie serve`);
+  if (!r.ok) throw new Error(`${WIN ? 'Windows' : 'macOS'} didn't start magpie (${r.why}). You can still run it in a window: magpie serve`);
+  if (WIN) return onWindows(Mac, key);
   fs.writeFileSync(path.join(Store.home(), 'set-up-version'), pkg.version);
   const k = Mac.setKey(key);
   out(`  ${ok('✓')} magpie keeps what you copy from now on, and every time you log in.`);
@@ -346,6 +360,44 @@ async function on() {
   else out(`  ${dim('·')} The key combo ${blue(k.label)} may need you to log out and back in once. The menu bar magpie always works.`);
   out(`  ${ok('✓')} Passwords and keys are skipped. Nothing leaves this computer.`);
   out(`\n  ${dim('Its window: magpie app · what you copied: magpie')}\n`);
+}
+
+/** Windows: the rest of magpie on (its background part and the side panel have just started). */
+async function onWindows(Mac, key) {
+  fs.writeFileSync(path.join(Store.home(), 'set-up-version'), pkg.version);
+  const label = Mac.keyCombo(key || '^~v').label;
+  out(`  ${ok('✓')} magpie keeps what you copy from now on, and every time you sign in.`);
+  let p = Mac.panel.status();
+  for (let i = 0; i < 30 && !p.running; i++) { await new Promise((res) => setTimeout(res, 300)); p = Mac.panel.status(); }
+  if (p.running) out(`  ${ok('✓')} There's a magpie by the clock (bottom right of the screen): click it for the side panel.`);
+  else out(`  ${dim('·')} The magpie by the clock is starting. If it doesn't appear, run: magpie doctor`);
+  if (p.hotkey === 'windows') out(`  ${ok('✓')} Or press ${blue(label)} in any app.`);
+  else if (p.running) out(`  ${bad('!')} ${blue(label)} ${p.hotkeyWhy || 'isn\'t free'}. Another one: magpie key ctrl+alt+b`);
+  out(`  ${ok('✓')} Passwords and keys are skipped. Nothing leaves this computer.`);
+  out(`\n  ${dim('Its window: magpie app · what you copied: magpie')}\n`);
+}
+
+/** Windows: is a magpie running already? This version: leave it be (false). An older one: ask it to step aside. */
+async function takeOver() {
+  const Server = require('./server');
+  const Local = require('./local');
+  const port = Server.runningPort();
+  if (!port || !(await Local.alive(port))) return true;
+  let v = '';
+  try { v = (await Local.ask(port, Server.secret(), 'status', {}, 'x-magpie')).version; } catch { /* an old one */ }
+  if (v === pkg.version) return false;
+  await stopRunning();
+  return true;
+}
+
+/** Windows: ask the running magpie to stop (there's no launchd to do it). */
+async function stopRunning() {
+  const Server = require('./server');
+  const Local = require('./local');
+  const port = Server.runningPort();
+  if (!port || !(await Local.alive(port))) return;
+  try { await Local.ask(port, Server.secret(), 'quit', {}, 'x-magpie'); } catch { /* an old one: it stops when you sign out */ }
+  for (let i = 0; i < 25 && (await Local.alive(port)); i++) await new Promise((r) => setTimeout(r, 200));
 }
 
 function installUrl(kind) {
@@ -364,11 +416,12 @@ function update() {
     ? spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `irm ${url} | iex`], { stdio: 'inherit' })
     : spawnSync('sh', ['-c', `curl -fsSL "${url}" | sh`], { stdio: 'inherit' });
   if (r.status !== 0) throw new Error('The update did not finish. Your current version still works.');
-  if (MAC && require('./mac').agentState().installed) require('./mac').setUp(pkg.version);
+  if ((MAC || WIN) && require('./mac').agentState().installed) require('./mac').setUp(pkg.version, Store.settings.load().key);
 }
 
 async function uninstall() {
   require('./mac').tearDown();
+  if (WIN) await stopRunning();
   const root = Store.home();
   let launcher = '';
   try { launcher = fs.readFileSync(path.join(root, 'launcher'), 'utf8').trim(); } catch { /* not from the installer */ }
