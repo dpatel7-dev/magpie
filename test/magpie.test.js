@@ -94,11 +94,12 @@ test("the watcher's lines", () => {
 });
 
 test('key combos', () => {
-  assert.deepEqual(Mac.keyCombo('ctrl+option+v'), { equiv: '^~v', label: '⌃⌥V' });
-  assert.deepEqual(Mac.keyCombo('cmd shift c'), { equiv: '$@c', label: '⇧⌘C' });
-  assert.deepEqual(Mac.keyCombo('^~v'), { equiv: '^~v', label: '⌃⌥V' });
-  assert.deepEqual(Mac.keyCombo('⌃⌥V'), { equiv: '^~v', label: '⌃⌥V' });
-  assert.throws(() => Mac.keyCombo('shift+v'), /ctrl, option or cmd/);
+  const WIN = process.platform === 'win32'; // (Windows names them Ctrl+Alt+V)
+  assert.deepEqual(Mac.keyCombo('ctrl+option+v'), { equiv: '^~v', label: WIN ? 'Ctrl+Alt+V' : '⌃⌥V' });
+  assert.deepEqual(Mac.keyCombo('cmd shift c'), { equiv: '$@c', label: WIN ? 'Shift+Win+C' : '⇧⌘C' });
+  assert.deepEqual(Mac.keyCombo('^~v'), { equiv: '^~v', label: WIN ? 'Ctrl+Alt+V' : '⌃⌥V' });
+  assert.deepEqual(Mac.keyCombo('⌃⌥V'), { equiv: '^~v', label: WIN ? 'Ctrl+Alt+V' : '⌃⌥V' });
+  assert.throws(() => Mac.keyCombo('shift+v'), WIN ? /ctrl or alt/ : /ctrl, option or cmd/);
   assert.throws(() => Mac.keyCombo('ctrl+banana'), /isn't a key/);
 });
 
