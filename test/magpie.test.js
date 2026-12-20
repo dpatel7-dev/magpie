@@ -197,7 +197,7 @@ test('Windows, for real: the side panel starts, its key combo is claimed, it sho
   const opts = { app: `magpietest${process.pid}`, home, title, width: 360, height: 480, hotkey: '^~$7' };
   fs.writeFileSync(helper, `require(${JSON.stringify(path.join(__dirname, '..', 'src', 'panel.js'))})(${JSON.stringify(opts)}).supervise();`);
   const P = require('../src/panel')({ ...opts, script: helper });
-  const wait = async (what, ok, seconds) => { for (let i = 0; i < seconds * 5; i++) { if (ok()) return; await new Promise((r) => setTimeout(r, 200)); } assert.fail(`${what} (status: ${JSON.stringify(P.status())}; log: ${(() => { try { return fs.readFileSync(path.join(home, 'panel.log'), 'utf8').slice(-800); } catch { return 'none'; } })()})`); };
+  const wait = async (what, ok, seconds) => { for (let i = 0; i < seconds * 5; i++) { if (ok()) return; await new Promise((r) => setTimeout(r, 200)); } assert.fail(`${what} (status: ${JSON.stringify(P.status())}; log: ${(() => { try { return fs.readFileSync(path.join(home, 'panel.log'), 'utf8').replace(/_x000D__x000A_/g, ' ').replace(/<[^>]+>/g, '').slice(-3000); } catch { return 'none'; } })()})`); };
   try {
     P.setUrl(`http://127.0.0.1:${server.address().port}/`);
     const r = P.setUp({});
